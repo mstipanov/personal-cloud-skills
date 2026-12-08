@@ -29,6 +29,7 @@ Some steps need a browser and 2FA; these guides walk you through them once:
 - [Cloudflare API token](guides/02-cloudflare-api-token.md)
 - [Google OAuth for Access](guides/03-google-oauth-for-access.md)
 - [Manual install (macOS/Linux/Windows)](guides/manual-install.md)
+- [Cloudflare by hand (tunnel, ingress, DNS, Access)](guides/cloudflare-by-hand.md)
 
 ## Install
 

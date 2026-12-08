@@ -20,6 +20,15 @@ inputs, ordered steps, a verification command and the pitfalls that actually bit
 | `hermes-assistant` | builds the Android client and connects it to a gateway |
 | `backup-and-health` | schedules backups and health checks that actually alert |
 
+## Human-only guides
+
+Some steps need a browser and 2FA; these guides walk you through them once:
+
+- [Cloudflare account and domain](guides/01-cloudflare-account-and-domain.md)
+- [Cloudflare API token](guides/02-cloudflare-api-token.md)
+- [Google OAuth for Access](guides/03-google-oauth-for-access.md)
+- [Manual install (macOS/Linux/Windows)](guides/manual-install.md)
+
 ## Install
 
 ```bash

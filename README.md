@@ -13,6 +13,7 @@ inputs, ordered steps, a verification command and the pitfalls that actually bit
 | skill | purpose |
 | --- | --- |
 | `personal-cloud-bootstrap` | installs git, Python, Node, jq and `cloudflared` on macOS/Linux/WSL |
+| `cloudflare-bootstrap` | token in → tunnel, ingress, DNS, Access app, connector and verification |
 | `cloudflare-tunnel` | creates a tunnel, ingress rules and DNS for `app.example.com` |
 | `cloudflare-access` | puts an Access app + policy in front (email, Google, OTP, bypass paths) |
 | `web-service-hosting` | runs an app on `127.0.0.1:PORT` under launchd / systemd / Task Scheduler |

@@ -19,11 +19,24 @@ restart-on-crash and logs in a predictable place.
 - A Python/Node/JVM app is ready and must survive logout, reboot and crashes.
 - Before wiring its tunnel hostname.
 
+## Defaults — apply them, do not interrogate the user
+
+These are conventions, not questions. A user asking for “a Hello World web service” gets all of
+this without specifying it:
+
+- bind **`127.0.0.1`** (never `0.0.0.0` unless a tunnel connector runs on another machine);
+- a **`/health`** endpoint returning `{"ok": true}`, plus `/` for humans;
+- **supervised**: launchd / systemd / Task Scheduler with restart-on-failure;
+- **logs to a file** (`~/Library/Logs/<name>.log`, `journalctl -u <name>`, `C:\logs\<name>.log`);
+- a free port in the 8100–8199 range if none was given, chosen and reported, not asked about.
+
+Ask only what cannot be inferred: what the service should do.
+
 ## Inputs
 
 - Command that starts the app (and its working directory).
-- Port; bind address **must be `127.0.0.1`** unless a connector on another machine needs it.
-- Path to logs.
+- Port (default: pick a free one and say which).
+- Path to logs (default per OS above).
 
 ## Steps
 

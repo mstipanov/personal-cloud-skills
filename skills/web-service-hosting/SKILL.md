@@ -28,7 +28,9 @@ this without specifying it:
 - a **`/health`** endpoint returning `{"ok": true}`, plus `/` for humans;
 - **supervised**: launchd / systemd / Task Scheduler with restart-on-failure;
 - **logs to a file** (`~/Library/Logs/<name>.log`, `journalctl -u <name>`, `C:\logs\<name>.log`);
-- a free port in the 8100–8199 range if none was given, chosen and reported, not asked about.
+- a free port in the 8100–8199 range if none was given, chosen and reported, not asked about;
+- if a Cloudflare domain is configured, **publishes it** at `<service>.<domain>` through the `mac`
+  tunnel and puts it behind Access — the service is not “done” while it is only reachable locally.
 
 Ask only what cannot be inferred: what the service should do.
 
@@ -109,6 +111,20 @@ Ask only what cannot be inferred: what the service should do.
 
    Then kill the process once (`kill <pid>`) and confirm it comes back with a new PID — a
    `KeepAlive`/`Restart=always` unit that does not restart is not a service.
+
+## Publishing (part of “done”)
+
+When a Cloudflare zone is available, the same request includes exposure:
+
+1. Pick the hostname: `<service>.<domain>` (e.g. `hello.example.com`); confirm only if the name is
+   ambiguous.
+2. Follow `cloudflare-bootstrap` (tunnel `mac`, ingress `http://127.0.0.1:<port>`, DNS CNAME, Access
+   app + policy).
+3. Verify: `curl -sI https://<host>` returns `302` to the Access login, and `curl -s http://127.0.0.1:<port>/health`
+   still returns `{"ok": true}`.
+4. Report the local URL, the public URL, and where the logs are.
+
+Do not publish APIs, webhooks or APK feeds behind Access — give those paths a bypass policy instead.
 
 ## Pitfalls
 

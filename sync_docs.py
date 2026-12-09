@@ -2,14 +2,16 @@
 """Sync the guide sources from ~/library/articles/ into docs/src/ and rebuild the site.
 
 Usage:
-    python3 sync_docs.py            # sync + build
-    python3 sync_docs.py --no-build # sync only
+    python3 sync_docs.py              # sync + build
+    python3 sync_docs.py --no-build   # sync only
+    python3 sync_docs.py --publish    # sync + build + commit/push docs
 
 The repo stays self-contained: docs/src/ is committed, so build_docs.py works
 without access to the local library.
 """
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 
 import build_docs
@@ -46,7 +48,26 @@ def sync() -> int:
     return 0
 
 
+def publish() -> None:
+    """Commit and push the generated site so GitHub Pages serves it."""
+    root = Path(__file__).resolve().parent
+    subprocess.run(["git", "add", "docs"], cwd=root, check=True)
+    diff = subprocess.run(
+        ["git", "diff", "--cached", "--quiet"], cwd=root
+    )
+    if diff.returncode == 0:
+        print("nothing to publish — docs/ unchanged")
+        return
+    subprocess.run(
+        ["git", "commit", "-m", "Update guide site"], cwd=root, check=True
+    )
+    subprocess.run(["git", "push", "origin", "main"], cwd=root, check=True)
+    print("published: https://mstipanov.github.io/personal-cloud-skills/")
+
+
 if __name__ == "__main__":
     sync()
     if "--no-build" not in sys.argv:
         build_docs.build()
+    if "--publish" in sys.argv:
+        publish()

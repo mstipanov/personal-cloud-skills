@@ -49,6 +49,7 @@ On Marko's machine the sources live in `~/library/articles/`; `sync_docs.py` cop
 ```bash
 python3 sync_docs.py            # sync + build
 python3 sync_docs.py --no-build # only copy
+python3 sync_docs.py --publish  # sync + build + commit/push (GitHub Pages)
 ```
 
 The article is `docs/index.html`; the manual pages are `manual-install.html`,

@@ -43,6 +43,14 @@ Some steps need a browser and 2FA; these guides walk you through them once:
 python3 build_docs.py     # requires: pip install markdown
 ```
 
+On Marko's machine the sources live in `~/library/articles/`; `sync_docs.py` copies them into
+`docs/src/` and rebuilds in one step:
+
+```bash
+python3 sync_docs.py            # sync + build
+python3 sync_docs.py --no-build # only copy
+```
+
 The article is `docs/index.html`; the manual pages are `manual-install.html`,
 `manual-cloudflare.html`, `manual-web-service.html` and `manual-android.html`.
 

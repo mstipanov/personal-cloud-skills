@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manual install (macOS, Linux, Windows) · Personal Cloud</title>
+<meta name="description" content="Build your own personal cloud from a laptop: a Hermes agent on Telegram, Cloudflare Tunnel and Access, supervised web services, and Android apps distributed without the Play Store.">
+<meta name="robots" content="index,follow">
+<meta name="theme-color" content="#0b0f14">
+<link rel="canonical" href="https://mstipanov.github.io/personal-cloud-skills/manual-install.html">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="index.html">Personal Cloud</a>
+    <nav>
+      <a href="index.html">Guide</a>
+      <a href="https://github.com/mstipanov/personal-cloud-skills">GitHub</a>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <article class="prose">
+<h1 id="manual-install-macos-linux-windows">Manual install (macOS, Linux, Windows)</h1>
+<p>The guide's main path lets Hermes install everything. This page is for people who want to set up the
+machine by hand — same result, explicit commands, no agent.</p>
+<p>Hangar needs a JDK; Hermes needs Python. Both are plain JVM/Python programs with no native
+dependencies.</p>
+<h2 id="macos-homebrew">macOS (Homebrew)</h2>
+<pre><code class="language-bash">/bin/bash -c &quot;$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)&quot;
+brew install git python@3.12 node jq cloudflared
+brew install --cask android-studio
+</code></pre>
+<h2 id="linux-debianubuntu-fedora-uses-dnf-arch-uses-pacman">Linux (Debian/Ubuntu; Fedora uses <code>dnf</code>, Arch uses <code>pacman</code>)</h2>
+<pre><code class="language-bash">sudo apt update
+sudo apt install -y git python3 python3-venv nodejs npm jq lsb-release
+
+# cloudflared (Cloudflare's apt repo)
+sudo mkdir -p --mode=0755 /usr/share/keyrings
+curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | sudo tee /usr/share/keyrings/cloudflare-main.gpg &gt;/dev/null
+echo &quot;deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared $(lsb_release -cs) main&quot; | sudo tee /etc/apt/sources.list.d/cloudflared.list
+sudo apt update &amp;&amp; sudo apt install -y cloudflared
+
+# Android Studio (or download the tar.gz from developer.android.com/studio)
+sudo snap install android-studio --classic
+</code></pre>
+<h2 id="windows">Windows</h2>
+<pre><code class="language-powershell"># Native (PowerShell as Administrator)
+winget install Git.Git Python.Python.3.12 OpenJS.NodeJS.LTS jqlang.jq Cloudflare.cloudflared
+winget install Google.AndroidStudio
+</code></pre>
+<p>For anything that will run as a server, <strong>WSL2</strong> is the better choice — inside the distro use the
+Linux commands above:</p>
+<pre><code class="language-powershell">wsl --install -d Ubuntu
+</code></pre>
+<h2 id="check-the-toolchain">Check the toolchain</h2>
+<pre><code class="language-bash">git --version &amp;&amp; python3 --version &amp;&amp; node --version &amp;&amp; jq --version &amp;&amp; cloudflared --version
+</code></pre>
+<p>Create the directories the rest of the guide uses:</p>
+<pre><code class="language-bash">mkdir -p ~/services ~/backup
+</code></pre>
+<h2 id="two-things-to-tell-the-machine">Two things to tell the machine</h2>
+<ol>
+<li><strong>It will not wake itself.</strong> Disable sleep:
+   - macOS: System Settings → Energy → “Prevent automatic sleeping” (or <code>caffeinate -s</code> as a
+     temporary patch);
+   - Linux: <code>systemd-inhibit</code> for ad-hoc runs, or edit <code>logind.conf</code> (<code>HandleLidSwitch=ignore</code>);
+   - Windows: Power settings → sleep = never (on AC).</li>
+<li><strong>A service manager, not cron.</strong> Anything that must run continuously goes through launchd
+   (macOS), systemd (Linux/WSL2) or Task Scheduler (Windows), with automatic restart. Cron is for
+   periodic tasks, not servers.</li>
+</ol>
+<h2 id="next">Next</h2>
+<p>Return to the guide: Cloudflare tunnel and Access. If you want the agent to take over at any point,
+install Hermes and hand it the companion skills — it can continue from whatever you have already
+set up.</p>
+  </article>
+</main>
+<footer class="site">
+  <div class="wrap">
+    <span>MIT · Marko Stipanov</span>
+    <span><a href="https://github.com/mstipanov/personal-cloud-skills">source &amp; skills</a></span>
+  </div>
+</footer>
+</body>
+</html>

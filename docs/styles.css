@@ -1,0 +1,49 @@
+:root{
+  --bg:#0b0f14; --panel:#131a22; --panel-2:#1a232d; --line:#26323d;
+  --text:#e6edf3; --muted:#9fb1c1; --accent:#4cc2ff; --ok:#7ce38b;
+  --warn:#ffd166; --radius:12px; --wrap:860px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);
+  font:17px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  -webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+.wrap{max-width:var(--wrap);margin:0 auto;padding:0 20px}
+
+header.site{position:sticky;top:0;z-index:10;background:rgba(11,15,20,.86);
+  backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+header.site .wrap{display:flex;align-items:center;justify-content:space-between;height:60px}
+.brand{font-weight:700;letter-spacing:.01em;color:var(--text)}
+header.site nav{display:flex;gap:18px;font-size:.95rem}
+
+main.wrap{padding-top:36px;padding-bottom:56px}
+.prose h1{font-size:clamp(1.9rem,4.6vw,2.7rem);line-height:1.15;letter-spacing:-.02em;margin:0 0 18px}
+.prose h2{font-size:1.55rem;line-height:1.25;margin:44px 0 12px;padding-top:16px;border-top:1px solid var(--line)}
+.prose h3{font-size:1.16rem;margin:30px 0 8px;color:#d6e3ee}
+.prose h4{font-size:1rem;margin:24px 0 6px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.prose p{margin:0 0 14px}
+.prose ul,.prose ol{margin:0 0 16px 24px;padding:0}
+.prose li{margin:5px 0}
+.prose hr{border:none;border-top:1px solid var(--line);margin:32px 0}
+.prose blockquote{margin:18px 0;padding:4px 16px;border-left:3px solid var(--accent);color:var(--muted)}
+.prose code{background:var(--panel-2);border:1px solid var(--line);border-radius:6px;
+  padding:1px 6px;font-size:.9em}
+.prose pre{background:#0e151d;border:1px solid var(--line);border-radius:var(--radius);
+  padding:16px;overflow:auto;line-height:1.55}
+.prose pre code{background:none;border:none;padding:0;font-size:.9em}
+.prose table{width:100%;border-collapse:collapse;margin:18px 0;font-size:.95rem}
+.prose th,.prose td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}
+.prose th{background:var(--panel)}
+.prose img{max-width:100%;height:auto}
+.prose a{overflow-wrap:anywhere}
+
+footer.site{border-top:1px solid var(--line);color:var(--muted);font-size:.9rem}
+footer.site .wrap{display:flex;justify-content:space-between;gap:16px;padding-top:22px;padding-bottom:30px}
+
+@media (max-width:600px){
+  body{font-size:16px}
+  main.wrap{padding-top:24px}
+  .prose h2{margin-top:34px}
+}

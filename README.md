@@ -8,6 +8,8 @@ They are the companion to the guide **“How to build your own personal cloud �
 Android phone”** and are written to be executed by an agent, not read as prose: each skill has
 inputs, ordered steps, a verification command and the pitfalls that actually bite.
 
+**Read the guide online:** https://mstipanov.github.io/personal-cloud-skills/
+
 ## What's inside
 
 | skill | purpose |
@@ -32,6 +34,17 @@ Some steps need a browser and 2FA; these guides walk you through them once:
 - [Cloudflare by hand (tunnel, ingress, DNS, Access)](guides/cloudflare-by-hand.md)
 - [Web service templates (launchd/systemd/NSSM)](guides/web-service-templates.md)
 - [Android build & distribution templates](guides/android-build-templates.md)
+
+## Site
+
+`docs/` is a GitHub Pages site built from the Markdown in `docs/src/`:
+
+```bash
+python3 build_docs.py     # requires: pip install markdown
+```
+
+The article is `docs/index.html`; the manual pages are `manual-install.html`,
+`manual-cloudflare.html`, `manual-web-service.html` and `manual-android.html`.
 
 ## Install
 

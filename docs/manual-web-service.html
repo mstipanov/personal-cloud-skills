@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web service templates (manual) · Personal Cloud</title>
+<meta name="description" content="Build your own personal cloud from a laptop: a Hermes agent on Telegram, Cloudflare Tunnel and Access, supervised web services, and Android apps distributed without the Play Store.">
+<meta name="robots" content="index,follow">
+<meta name="theme-color" content="#0b0f14">
+<link rel="canonical" href="https://mstipanov.github.io/personal-cloud-skills/manual-web-service.html">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="index.html">Personal Cloud</a>
+    <nav>
+      <a href="index.html">Guide</a>
+      <a href="https://github.com/mstipanov/personal-cloud-skills">GitHub</a>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <article class="prose">
+<h1 id="web-service-templates-manual">Web service templates (manual)</h1>
+<p>The guide's main path has Hermes create and supervise the service. This page is the same result by
+hand: the app, the service unit for each OS, and the checks.</p>
+<h2 id="the-app">The app</h2>
+<pre><code class="language-python"># ~/services/hello/app.py
+from fastapi import FastAPI
+
+app = FastAPI()
+
+@app.get(&quot;/health&quot;)
+def health():
+    return {&quot;ok&quot;: True}
+
+@app.get(&quot;/&quot;)
+def root():
+    return {&quot;service&quot;: &quot;hello&quot;}
+</code></pre>
+<pre><code class="language-bash">python3 -m venv ~/services/hello/.venv
+~/services/hello/.venv/bin/pip install fastapi uvicorn
+~/services/hello/.venv/bin/uvicorn app:app --host 127.0.0.1 --port 8100
+</code></pre>
+<h2 id="macos-launchagent">macOS — LaunchAgent</h2>
+<p><code>~/Library/LaunchAgents/com.you.hello.plist</code>:</p>
+<pre><code class="language-xml">&lt;?xml version=&quot;1.0&quot; encoding=&quot;UTF-8&quot;?&gt;
+&lt;!DOCTYPE plist PUBLIC &quot;-//Apple//DTD PLIST 1.0//EN&quot; &quot;http://www.apple.com/DTDs/PropertyList-1.0.dtd&quot;&gt;
+&lt;plist version=&quot;1.0&quot;&gt;&lt;dict&gt;
+  &lt;key&gt;Label&lt;/key&gt;&lt;string&gt;com.you.hello&lt;/string&gt;
+  &lt;key&gt;ProgramArguments&lt;/key&gt;&lt;array&gt;
+    &lt;string&gt;/Users/YOU/services/hello/.venv/bin/uvicorn&lt;/string&gt;
+    &lt;string&gt;app:app&lt;/string&gt;
+    &lt;string&gt;--host&lt;/string&gt;&lt;string&gt;127.0.0.1&lt;/string&gt;
+    &lt;string&gt;--port&lt;/string&gt;&lt;string&gt;8100&lt;/string&gt;
+  &lt;/array&gt;
+  &lt;key&gt;WorkingDirectory&lt;/key&gt;&lt;string&gt;/Users/YOU/services/hello&lt;/string&gt;
+  &lt;key&gt;RunAtLoad&lt;/key&gt;&lt;true/&gt;&lt;key&gt;KeepAlive&lt;/key&gt;&lt;true/&gt;
+  &lt;key&gt;StandardOutPath&lt;/key&gt;&lt;string&gt;/Users/YOU/Library/Logs/hello.log&lt;/string&gt;
+  &lt;key&gt;StandardErrorPath&lt;/key&gt;&lt;string&gt;/Users/YOU/Library/Logs/hello.log&lt;/string&gt;
+&lt;/dict&gt;&lt;/plist&gt;
+</code></pre>
+<pre><code class="language-bash">launchctl load -w ~/Library/LaunchAgents/com.you.hello.plist
+</code></pre>
+<h2 id="linux-wsl2-systemd">Linux / WSL2 — systemd</h2>
+<p><code>/etc/systemd/system/hello.service</code>:</p>
+<pre><code class="language-ini">[Unit]
+Description=Hello service
+After=network-online.target
+
+[Service]
+User=you
+WorkingDirectory=/home/you/services/hello
+ExecStart=/home/you/services/hello/.venv/bin/uvicorn app:app --host 127.0.0.1 --port 8100
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+</code></pre>
+<pre><code class="language-bash">sudo systemctl daemon-reload
+sudo systemctl enable --now hello
+</code></pre>
+<h2 id="windows-task-scheduler-or-nssm">Windows — Task Scheduler or NSSM</h2>
+<p>Task Scheduler: trigger <em>At startup</em>, action <code>C:\path\to\uvicorn.exe</code> with arguments
+<code>app:app --host 127.0.0.1 --port 8100</code>, “Start in” the project directory. With NSSM:</p>
+<pre><code class="language-powershell">nssm install Hello &quot;C:\path\to\uvicorn.exe&quot; &quot;app:app --host 127.0.0.1 --port 8100&quot;
+nssm set Hello AppDirectory &quot;C:\path\to\hello&quot;
+nssm start Hello
+</code></pre>
+<h2 id="verify">Verify</h2>
+<pre><code class="language-bash">lsof -nP -iTCP:8100 -sTCP:LISTEN        # or: ss -ltnp 'sport = :8100'
+curl -s http://127.0.0.1:8100/health
+</code></pre>
+<p>Kill the process once and confirm it returns with a new PID — a unit that does not restart is not a
+service.</p>
+  </article>
+</main>
+<footer class="site">
+  <div class="wrap">
+    <span>MIT · Marko Stipanov</span>
+    <span><a href="https://github.com/mstipanov/personal-cloud-skills">source &amp; skills</a></span>
+  </div>
+</footer>
+</body>
+</html>

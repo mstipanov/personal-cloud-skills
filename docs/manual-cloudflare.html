@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cloudflare by hand · Personal Cloud</title>
+<meta name="description" content="Build your own personal cloud from a laptop: a Hermes agent on Telegram, Cloudflare Tunnel and Access, supervised web services, and Android apps distributed without the Play Store.">
+<meta name="robots" content="index,follow">
+<meta name="theme-color" content="#0b0f14">
+<link rel="canonical" href="https://mstipanov.github.io/personal-cloud-skills/manual-cloudflare.html">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="index.html">Personal Cloud</a>
+    <nav>
+      <a href="index.html">Guide</a>
+      <a href="https://github.com/mstipanov/personal-cloud-skills">GitHub</a>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <article class="prose">
+<h1 id="cloudflare-by-hand">Cloudflare by hand</h1>
+<p>The manual version of what the <code>cloudflare-bootstrap</code> skill does: every click and command, in order.
+Use it when you want to see each step, when the agent is not available, or when something failed and
+you need to compare.</p>
+<p><strong>Before you start:</strong> the domain must be an active Cloudflare zone (nameservers moved) and you need
+a scoped API token if you plan to use the API instead of the dashboard — see
+<a href="https://github.com/mstipanov/personal-cloud-skills/blob/main/guides/01-cloudflare-account-and-domain.md">account and domain</a>
+and <a href="https://github.com/mstipanov/personal-cloud-skills/blob/main/guides/02-cloudflare-api-token.md">API token</a>.
+<code>cloudflared</code> must be installed (see the manual install page).</p>
+<h2 id="1-tunnel">1. Tunnel</h2>
+<h3 id="dashboard-managed-recommended-for-a-first-setup">Dashboard-managed (recommended for a first setup)</h3>
+<ol>
+<li>Zero Trust → <strong>Networks → Tunnels → Create a tunnel</strong> → <em>Cloudflared</em> → name it <code>laptop</code>.</li>
+<li>Pick the OS and run the install command it shows. It installs the connector as a service:</li>
+</ol>
+<p>```bash
+   # macOS / Linux (the token is printed in the dashboard)
+   sudo cloudflared service install <token></p>
+<p># Windows
+   cloudflared.exe service install <token>
+   ```</p>
+<ol start="3">
+<li>Still in the tunnel → <strong>Public Hostnames → Add</strong>: subdomain <code>app</code>, domain <code>example.com</code>, service
+   <code>http://127.0.0.1:PORT</code> (or <code>http://LAN-IP:PORT</code> when the connector runs on another machine).
+   Cloudflare creates the DNS record for you.</li>
+<li>Verify: <code>curl -sI https://app.example.com</code> → any status means the tunnel reached the origin.</li>
+</ol>
+<p>With this path you do <strong>not</strong> edit ingress files: the public hostnames you add in the dashboard
+<em>are</em> the ingress.</p>
+<h3 id="cli-locally-managed-tunnel">CLI / locally-managed tunnel</h3>
+<pre><code class="language-bash">cloudflared tunnel login
+cloudflared tunnel create laptop
+cloudflared tunnel list        # copy the UUID
+</code></pre>
+<p><code>~/.cloudflared/config.yml</code>:</p>
+<pre><code class="language-yaml">tunnel: laptop
+credentials-file: /Users/YOU/.cloudflared/&lt;UUID&gt;.json
+ingress:
+  - hostname: app.example.com
+    service: http://127.0.0.1:8100
+  - service: http_status:404
+</code></pre>
+<pre><code class="language-bash">cloudflared tunnel route dns laptop app.example.com   # creates the CNAME
+cloudflared tunnel run laptop                          # foreground test
+sudo cloudflared service install                       # run it as a service
+</code></pre>
+<p>On macOS the service install creates a LaunchAgent; check it with
+<code>launchctl print gui/$(id -u)/com.cloudflare.cloudflared</code>. On Linux it is a systemd unit:
+<code>systemctl status cloudflared</code>.</p>
+<h2 id="2-ingress-rules-api-remote-managed-tunnels">2. Ingress rules (API / remote-managed tunnels)</h2>
+<p>A remotely-managed tunnel keeps its ingress in the API. Rules are evaluated <strong>top to bottom</strong>, and
+the last one must be <code>http_status:404</code>:</p>
+<pre><code class="language-yaml">ingress:
+  - hostname: notes.example.com
+    service: http://127.0.0.1:8091
+  - hostname: things.example.com
+    service: http://127.0.0.1:8099
+  - service: http_status:404
+</code></pre>
+<p>If you use the API, <strong>PUT replaces the whole configuration</strong> — GET it, edit it, send everything back:</p>
+<pre><code class="language-bash">curl -s -H &quot;Authorization: Bearer $CLOUDFLARE_API_TOKEN&quot; \
+  &quot;https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/cfd_tunnel/$TUNNEL/configurations&quot; \
+  | jq '.result.config' &gt; /tmp/cf.json
+# edit /tmp/cf.json, then:
+jq '{config: .}' /tmp/cf.json &gt; /tmp/cf-put.json
+curl -s -X PUT -H &quot;Authorization: Bearer $CLOUDFLARE_API_TOKEN&quot; \
+  -H 'Content-Type: application/json' --data @/tmp/cf-put.json \
+  &quot;https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/cfd_tunnel/$TUNNEL/configurations&quot;
+</code></pre>
+<p>Path-specific rules (a public <code>/apk/*</code>, <code>/version</code>, <code>/health</code>) go <strong>above</strong> the hostname rule and
+carry no <code>originRequest.access</code>.</p>
+<h2 id="3-dns">3. DNS</h2>
+<p>Dashboard → <strong>DNS → Add record</strong>:</p>
+<ul>
+<li>Type: <code>CNAME</code></li>
+<li>Name: <code>app</code> (or <code>@</code> for the apex)</li>
+<li>Target: <code>&lt;tunnel-UUID&gt;.cfargotunnel.com</code></li>
+<li>Proxy: <strong>Proxied</strong> (orange cloud)</li>
+</ul>
+<p>Or with the CLI: <code>cloudflared tunnel route dns laptop app.example.com</code> (locally-managed tunnel), or
+<code>POST /zones/$ZONE_ID/dns_records</code> with the same fields when using the API.</p>
+<h2 id="4-access-who-may-enter">4. Access (who may enter)</h2>
+<p>Zero Trust → <strong>Access → Applications → Add an application → Self-hosted</strong>:</p>
+<ul>
+<li>Domain: <code>app.example.com</code></li>
+<li>Session duration: 24 h for sensitive services, 730 h for a home dashboard</li>
+<li>Policy: <strong>Allow</strong>, Include → <strong>Emails</strong> → your email</li>
+<li>Save.</li>
+</ul>
+<p><strong>An application without a policy is open.</strong> Create the app and the policy in one pass, then verify:</p>
+<pre><code class="language-bash">curl -sI https://app.example.com | head -3
+# 302 to https://&lt;team&gt;.cloudflareaccess.com/cdn-cgi/access/login/...
+</code></pre>
+<p>Public paths (APK feed): create a second app whose domain is <code>app.example.com/apk/*</code> with a
+<strong>bypass</strong> policy for everyone; do the same for <code>/version</code>. Keep the main app on the hostname.</p>
+<p>For services you only reach from your own computer you can skip Access entirely and keep them on
+<code>127.0.0.1</code>.</p>
+<h2 id="5-google-oauth-optional">5. Google OAuth (optional)</h2>
+<p>Access can log you in with your Google account instead of emailing a PIN:</p>
+<ol>
+<li>Google Cloud Console → OAuth consent screen: <strong>External</strong>, add yourself as a test user.</li>
+<li>Credentials → Create OAuth client → <strong>Web application</strong>; redirect URI exactly
+   <code>https://&lt;team&gt;.cloudflareaccess.com/cdn-cgi/access/callback</code>.</li>
+<li>Copy client ID/secret → Zero Trust → Settings → Authentication → Login methods → <strong>Add new →
+   Google</strong>.</li>
+<li>Keep <strong>One-time PIN</strong> enabled as a fallback; a deleted Google client only breaks <em>new</em> logins.</li>
+<li>Optionally pin Google per application with <code>allowed_idps: ["&lt;google-idp-id&gt;"]</code> and
+   <code>auto_redirect_to_identity: true</code>.</li>
+</ol>
+<h2 id="6-defense-in-depth-recommended">6. Defense in depth (recommended)</h2>
+<p>Add JWT validation to the hostname's ingress rule so cloudflared rejects unauthenticated requests
+before the app:</p>
+<pre><code class="language-json">&quot;originRequest&quot;: {
+  &quot;access&quot;: {
+    &quot;teamName&quot;: &quot;&lt;team&gt;&quot;,
+    &quot;audTag&quot;: [&quot;&lt;main app AUD&gt;&quot;, &quot;&lt;public app AUD&gt;&quot;],
+    &quot;required&quot;: true
+  }
+}
+</code></pre>
+<p>Include <strong>every</strong> Access app bound to that hostname in <code>audTag</code>; a missing AUD blocks the public
+paths.</p>
+<h2 id="verify-the-whole-chain">Verify the whole chain</h2>
+<pre><code class="language-bash">curl -s http://127.0.0.1:PORT/health          # origin
+cloudflared tunnel info laptop                 # connector connected
+curl -sI https://app.example.com | head -3      # Access 302 (or 200 for a public path)
+curl -s https://app.example.com/apk/App-1.0.apk -o /dev/null -w '%{http_code}\n'  # 200 if public
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Likely cause</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>502 / 530</td>
+<td>connector down, or wrong service URL/port</td>
+</tr>
+<tr>
+<td>403, empty body, no login page</td>
+<td><code>originRequest.access</code> still required while the policy says bypass</td>
+</tr>
+<tr>
+<td>302 loop / “does not have access”</td>
+<td>policy email mismatch, or wrong Google account</td>
+</tr>
+<tr>
+<td><code>deleted_client</code></td>
+<td>Google OAuth client removed; sign in with the PIN and repair the IdP</td>
+</tr>
+</tbody>
+</table>
+  </article>
+</main>
+<footer class="site">
+  <div class="wrap">
+    <span>MIT · Marko Stipanov</span>
+    <span><a href="https://github.com/mstipanov/personal-cloud-skills">source &amp; skills</a></span>
+  </div>
+</footer>
+</body>
+</html>

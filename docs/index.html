@@ -1,0 +1,659 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to build your own personal cloud — from a laptop to an Android phone · Personal Cloud</title>
+<meta name="description" content="Build your own personal cloud from a laptop: a Hermes agent on Telegram, Cloudflare Tunnel and Access, supervised web services, and Android apps distributed without the Play Store.">
+<meta name="robots" content="index,follow">
+<meta name="theme-color" content="#0b0f14">
+<link rel="canonical" href="https://mstipanov.github.io/personal-cloud-skills/index.html">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="index.html">Personal Cloud</a>
+    <nav>
+      <a href="index.html">Guide</a>
+      <a href="https://github.com/mstipanov/personal-cloud-skills">GitHub</a>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <article class="prose">
+<h1 id="how-to-build-your-own-personal-cloud-from-a-laptop-to-an-android-phone">How to build your own personal cloud — from a laptop to an Android phone</h1>
+<p>This is a guide to the system I use every day: one laptop that is both my development machine and a
+small personal server, a Hermes agent living on it and answering over Telegram, a handful of web
+services behind a Cloudflare Tunnel (no open ports), and Android apps that distribute themselves
+through their own download page. Everything is private by default; only what you explicitly open
+is public.</p>
+<p>The goal is not “copy my settings” but “understand each layer and assemble your own”. When something
+breaks, almost every problem is diagnosed with three things: is the port listening, does <code>curl</code> to
+<code>127.0.0.1:PORT</code> answer, and what does the service log say (<code>~/Library/Logs</code> on macOS,
+<code>journalctl -u &lt;service&gt;</code> on Linux, the Task Scheduler history on Windows).</p>
+<hr />
+<h2 id="start-here">Start here</h2>
+<ol>
+<li>Install Hermes, connect Telegram, send your first message.</li>
+<li>Add a domain to Cloudflare, create a tunnel, publish one “hello” service behind Access.</li>
+<li>Build your first APK and bring up the APK server; install it on the phone.</li>
+<li>Only then add the optional pieces at the end of this guide (opencode, Hermes Assistant) — each by
+   the same pattern.</li>
+</ol>
+<p>Once the system stands, the rest is repetition: new service = new hostname = the same four steps.</p>
+<hr />
+<h2 id="1-architecture-in-one-picture">1. Architecture in one picture</h2>
+<pre><code>Phone (Telegram / Hermes Assistant)
+        │  HTTPS / WSS
+        ▼
+Cloudflare (DNS + Access + Tunnel)
+        │  tunnel, no open ports
+        ▼
+Your computer (127.0.0.1:PORT)
+  ├─ Hermes gateway (agent, Telegram, tools)
+  ├─ opencode (AI coding, optional)
+  ├─ web services (notes, things, APIs…)
+  └─ Hangar (:8095) — APK feed
+</code></pre>
+<p>Key rules:</p>
+<ul>
+<li><strong>Everything listens on <code>127.0.0.1</code> only.</strong> No port is open to the internet; the Cloudflare
+  Tunnel is the only way in.</li>
+<li><strong>Cloudflare Access is the door, not decoration.</strong> Every hostname has an Access application with
+  a rule for who may enter (your email, optionally Google/OTP).</li>
+<li><strong>Only what must be public is public</strong>: the APK feed (<code>/apk/*</code>, <code>/version</code>), share links, health
+  checks. Everything else requires a login.</li>
+<li><strong>The laptop is the only “infrastructure”.</strong> No VPS, no Kubernetes; launchd/systemd keeps processes alive
+  and the backup is a plain copy of directories.</li>
+</ul>
+<hr />
+<h2 id="2-what-you-need-and-what-it-costs">2. What you need (and what it costs)</h2>
+<p>Required (the Android phone only if you ship Android apps):</p>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Why</th>
+<th>Cost</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A computer — macOS, Linux or Windows (WSL2)</td>
+<td>host for everything</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Domain</td>
+<td><code>name.yourdomain.com</code> for services</td>
+<td>~10–15 €/year</td>
+</tr>
+<tr>
+<td>Cloudflare account (free plan)</td>
+<td>DNS, Tunnel, Access</td>
+<td>0 €</td>
+</tr>
+<tr>
+<td>LLM API key (Nous/Anthropic/OpenAI/DeepSeek…)</td>
+<td>Hermes' brain</td>
+<td>usage-based</td>
+</tr>
+<tr>
+<td>Telegram account + bot <em>(optional)</em></td>
+<td>chat control from your phone; otherwise use the Hermes dashboard, desktop app or CLI</td>
+<td>0 €</td>
+</tr>
+<tr>
+<td>Android phone <em>(optional)</em></td>
+<td>install and test your APKs</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<p>For Android development: Android Studio (free) and JDK 17+.
+For Hermes Assistant: a Google account (FCM is optional).</p>
+<p><strong>Free domain?</strong> There is no reliable free <em>registrable</em> domain anymore — Freenom stopped taking
+registrations in 2023 and its <code>.tk</code> names expire. What exists:</p>
+<ul>
+<li><strong>No domain at all:</strong> <code>cloudflared tunnel --url http://127.0.0.1:8100</code> gives a random
+  <code>*.trycloudflare.com</code> URL. Great for a five-minute demo, but the URL changes on every restart and
+  there is no Access in front of it — not something to keep.</li>
+<li><strong>Free subdomain with your own nameservers:</strong> <a href="https://nic.eu.org">eu.org</a> hands out free domains
+  that <em>can</em> be added to Cloudflare as a zone (manual approval, often weeks). It works with Tunnel +
+  Access, but it is a volunteer service, not a home for anything you depend on.</li>
+<li><strong>Free subdomains that cannot be Cloudflare zones</strong> (DuckDNS, <code>is-a.dev</code>, afraid.org): useful for a
+  VPS or a hobby page, but Cloudflare Tunnel hostnames and Access require the domain to be a zone on
+  your account, so this setup does not apply.</li>
+</ul>
+<p><strong>Cheapest paid:</strong> a <code>.com</code> at <a href="https://www.cloudflare.com/products/registrar/">Cloudflare Registrar</a>
+(sold at cost, no markup, renewals included) or Porkbun; promo TLDs (<code>.xyz</code>, <code>.top</code>, <code>.cyou</code>) cost
+€1–3 for the first year but renew much higher. Compare live prices at
+<a href="https://tld-list.com/">tld-list.com</a>. A domain is the only recurring cost of this whole setup —
+€10–15 a year buys the entire system a stable name.</p>
+<p>Time: 2–4 hours for the basic system (Hermes + tunnel + one service), plus about an hour per
+additional app.</p>
+<hr />
+<h2 id="3-hermes-the-agent-that-lives-on-your-computer">3. Hermes: the agent that lives on your computer</h2>
+<h3 id="31-installation">3.1 Installation</h3>
+<pre><code class="language-bash"># macOS and Linux
+curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash
+hermes setup        # wizard: profile, model, provider
+hermes doctor       # environment check
+</code></pre>
+<p>This is the only command you run before Hermes exists; from here on, you ask.</p>
+<p>On Windows, run the same installer inside <strong>WSL2</strong> (Ubuntu). A native Windows shell works for
+Hangar but not for the Hermes installer; WSL gives you the identical environment as Linux.</p>
+<p>Running <code>hermes</code> with no arguments opens a chat. Useful surfaces:</p>
+<pre><code class="language-bash">hermes                 # CLI chat
+hermes --tui           # TUI
+hermes dashboard       # web admin (port 9119)
+hermes desktop         # native app
+</code></pre>
+<h3 id="32-model-and-keys">3.2 Model and keys</h3>
+<p>Keys go <strong>only</strong> into <code>~/.hermes/.env</code>; settings go into <code>~/.hermes/config.yaml</code>:</p>
+<pre><code class="language-bash">hermes model                     # pick provider/model
+hermes config get model
+</code></pre>
+<p>You can use a strong model for the “main” conversation and a cheaper one for auxiliary tasks;
+Hermes supports that through configuration, but stick to one provider until the basics are stable.</p>
+<p><strong>Subscription first, API as fallback.</strong> For an agent that runs most of the day, a flat-rate relay is
+far cheaper than pay-per-token. A setup that works well (prices checked December 2026):</p>
+<table>
+<thead>
+<tr>
+<th>Role</th>
+<th>Provider</th>
+<th>Model</th>
+<th>Cost</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Primary</td>
+<td>opencode <strong>Go</strong> subscription</td>
+<td><code>deepseek-v4.1-flash</code></td>
+<td><strong>$10/month</strong> (Go Plus $40)</td>
+</tr>
+<tr>
+<td>Fallback</td>
+<td>DeepSeek API (direct)</td>
+<td><code>deepseek-flash</code></td>
+<td>~$0.15 / $0.60 per 1M in/out (off-peak; 2× at peak)</td>
+</tr>
+</tbody>
+</table>
+<p>Go's monthly allowance is shared across its models and split into windows: <strong>5 hours = 20 %</strong> of the
+monthly allowance, <strong>weekly = 50 %</strong> (resets Monday 00:00 UTC), monthly resets with the billing
+period. DeepSeek V4.1 Flash is one of the cheapest models there — its Go allowance is roughly
+equivalent to $100 of usage, i.e. ~43,000 requests per 5 hours by their estimate. Turn <strong>Extra
+Usage off</strong> in the console so hitting a limit pauses you instead of quietly charging the card.</p>
+<p>The break-even is simple: $10 of subscription buys about <strong>66M input tokens</strong> at the API price. If
+your agent uses more than that per month (coding sessions get there quickly), the subscription wins;
+if you use it a few times a week, the API alone is enough. Upgrade to <strong>Go Plus ($40)</strong> only when you
+actually hit the 5-hour window, not pre-emptively.</p>
+<p>Wire it in Hermes:</p>
+<pre><code class="language-bash">hermes config set model.provider opencode-go
+hermes config set model.default deepseek-v4.1-flash
+
+hermes config set fallback_providers \
+  '[{&quot;provider&quot;:&quot;deepseek&quot;,&quot;model&quot;:&quot;deepseek-flash&quot;,&quot;key_env&quot;:&quot;DEEPSEEK_API_KEY&quot;}]'
+
+hermes fallback list          # primary + ordered fallback chain
+hermes chat -q &quot;Say OK&quot;       # prove the primary route
+</code></pre>
+<p>The fallback fires on rate-limit, 5xx and connection errors and announces itself with a
+“⚠️ Provider fallback” line, so a quota pause never leaves you without an agent. Take the model ids
+from the provider's <code>/models</code> endpoint — relays rename them (the same family can be
+<code>deepseek-v4.1-flash</code> on one and <code>deepseek-flash</code> on another).</p>
+<h3 id="33-running-it-permanently">3.3 Running it permanently</h3>
+<p>The gateway must survive closing the terminal. <code>hermes gateway install</code> registers it with the
+platform's service manager, and <code>hermes gateway status</code> reports it everywhere:</p>
+<pre><code class="language-bash">hermes gateway status
+hermes gateway install          # idempotent; creates/updates the service
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>OS</th>
+<th>Service manager</th>
+<th>Check it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>macOS</td>
+<td>launchd (<code>~/Library/LaunchAgents/ai.hermes.gateway.plist</code>)</td>
+<td><code>launchctl print gui/$(id -u)/ai.hermes.gateway</code></td>
+</tr>
+<tr>
+<td>Linux / WSL2</td>
+<td>systemd unit</td>
+<td><code>systemctl list-units 'hermes*'</code></td>
+</tr>
+<tr>
+<td>Windows (native)</td>
+<td>Task Scheduler or NSSM</td>
+<td><code>Get-ScheduledTask *Hermes*</code> / <code>nssm status HermesGateway</code></td>
+</tr>
+</tbody>
+</table>
+<p>Windows native has no launchd/systemd, so either run Hermes inside <strong>WSL2</strong> (then the Linux row
+applies) or wrap it yourself:</p>
+<pre><code class="language-powershell"># Task Scheduler: trigger &quot;At log on&quot;, action:
+#   C:\path\to\hermes.exe  with arguments: gateway run
+# or as a service with NSSM:
+nssm install HermesGateway &quot;C:\path\to\hermes.exe&quot; &quot;gateway run&quot;
+nssm start HermesGateway
+</code></pre>
+<p>The service must be enabled at boot (<code>RunAtLoad</code> + <code>KeepAlive</code> in the plist, <code>WantedBy=multi-user.target</code>
+in the unit, “At log on” in Task Scheduler); Hermes' installer does this for you.
+<strong>Never restart the service from inside a running agent session</strong> — it can kill the command
+mid-flight; ask the user or use the service manager from a separate terminal.</p>
+<h3 id="34-memory-and-skills">3.4 Memory and skills</h3>
+<ul>
+<li><code>~/.hermes/state.db</code> — session history (SQLite+FTS5).</li>
+<li><code>~/.hermes/skills/</code> — procedures the agent learns (each is a <code>SKILL.md</code> with frontmatter).</li>
+<li><code>MEMORY.md</code> / <code>USER.md</code> — durable facts (small but valuable context).</li>
+</ul>
+<p>Tip: when the agent learns something (e.g. “how APKs are published on your setup”), have it save a
+skill, not a memory entry. Memory is for “who I am and what matters to me”; a skill is for “how
+something is done”.</p>
+<h2 id="4-your-computer-as-a-server-basic-tools">4. Your computer as a server: basic tools</h2>
+<p>You do <strong>not</strong> have to install the toolchain by hand. Hermes is already installed after section 3;
+now it can install everything else — packages, <code>cloudflared</code>, services — from a skill.</p>
+<h3 id="41-let-hermes-do-it-recommended">4.1 Let Hermes do it (recommended)</h3>
+<p>Give Hermes the setup skills. A skill is just a folder with a <code>SKILL.md</code>; copy the bundle into
+the skills directory (or install each skill from a URL/repo):</p>
+<pre><code class="language-bash"># a) from a bundle repo (one folder per skill)
+git clone https://github.com/mstipanov/personal-cloud-skills.git /tmp/pcs
+cp -R /tmp/pcs/skills/* ~/.hermes/skills/
+
+# b) or one skill at a time from a direct SKILL.md URL
+hermes skills install https://raw.githubusercontent.com/mstipanov/personal-cloud-skills/main/skills/hangar-android/SKILL.md --name hangar-android
+
+hermes skills list          # verify they are installed and enabled
+</code></pre>
+<p>Then paste this into a Hermes session — it installs the bundle and stops before touching anything:</p>
+<pre><code class="language-text">Install the personal-cloud skill bundle from
+https://github.com/mstipanov/personal-cloud-skills
+
+Steps:
+1. git clone it into /tmp/pcs
+2. copy /tmp/pcs/skills/* into ~/.hermes/skills/
+3. run `hermes skills list` and confirm the new skills are enabled
+4. tell me which skills you loaded and what each one is for
+
+Do not change any configuration, install packages or create tunnels yet — wait for my go-ahead.
+</code></pre>
+<p>After it confirms, say <em>“set up my personal cloud”</em>; Hermes sees the skill index, loads the matching
+skill and follows it step by step (asking you for the logins and secrets it cannot do itself).</p>
+<p>One skill per step:</p>
+<table>
+<thead>
+<tr>
+<th>skill</th>
+<th>what Hermes does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>personal-cloud-bootstrap</code></td>
+<td>installs git, Python, Node, jq, <code>cloudflared</code> with the right package manager</td>
+</tr>
+<tr>
+<td><code>cloudflare-bootstrap</code></td>
+<td>token in → tunnel, ingress, DNS, Access app, connector, verification</td>
+</tr>
+<tr>
+<td><code>cloudflare-tunnel</code></td>
+<td>tunnel, ingress and DNS details (used by <code>cloudflare-bootstrap</code>)</td>
+</tr>
+<tr>
+<td><code>cloudflare-access</code></td>
+<td>Access apps + policies (email/Google/OTP) details</td>
+</tr>
+<tr>
+<td><code>web-service-hosting</code></td>
+<td>writes the launchd plist (macOS) or systemd unit (Linux/WSL) and starts it</td>
+</tr>
+<tr>
+<td><code>hangar-android</code></td>
+<td>clones Hangar, writes <code>apps.properties</code>, publishes the APK feed</td>
+</tr>
+<tr>
+<td><code>hermes-assistant</code></td>
+<td>builds/installs the Android client and connects it to the gateway</td>
+</tr>
+<tr>
+<td><code>backup-and-health</code></td>
+<td>schedules backups and health checks</td>
+</tr>
+</tbody>
+</table>
+<p>What Hermes <strong>cannot</strong> do for you (it needs a human):</p>
+<ul>
+<li>Cloudflare/Google browser logins and 2FA — you approve once, paste the API token;</li>
+<li>your <code>sudo</code> password (it will ask before privileged installs);</li>
+<li>Telegram BotFather — you create the bot and hand over the token;</li>
+<li>OAuth consent screens (Google Cloud) — you click through them;</li>
+<li>secrets: they go into <code>.env</code>/600 files, never into chat.</li>
+</ul>
+<h3 id="42-manual-install">4.2 Manual install</h3>
+<p>If you prefer to install the toolchain yourself, the macOS, Linux and Windows commands (plus the
+sleep and service-manager notes) live on their own page:
+<strong><a href="manual-install.html">Manual install →</a></strong></p>
+<h2 id="5-cloudflare-tunnel-dns-and-access">5. Cloudflare: tunnel, DNS and Access</h2>
+<h3 id="51-from-nothing-to-a-live-hostname">5.1 From nothing to a live hostname</h3>
+<p>The order that works, and the only parts a human must do:</p>
+<ol>
+<li><strong>Buy a domain</strong> at any registrar (<code>example.com</code>).</li>
+<li><strong>Create a Cloudflare account, add the site, move the nameservers</strong> and turn on Zero Trust —
+   step-by-step in <a href="https://github.com/mstipanov/personal-cloud-skills/blob/main/guides/01-cloudflare-account-and-domain.md">guide 01</a>.</li>
+<li><strong>Create a scoped API token</strong> — the exact five permissions (Tunnel, Access apps, optional IdPs,
+   DNS, Zone Read), where to paste it, and how to verify it: <a href="https://github.com/mstipanov/personal-cloud-skills/blob/main/guides/02-cloudflare-api-token.md">guide 02</a>.</li>
+<li><strong>Tell Hermes to set it up:</strong> “set up <code>app.example.com</code> for the service on port 8100”. With the
+   companion bundle installed it loads <code>cloudflare-bootstrap</code>, checks the token, creates the tunnel,
+   ingress, DNS and Access app, installs the connector and verifies the hostname end to end.</li>
+</ol>
+<p>Doing it by hand? The same steps with explicit commands are on their own page:
+   <strong><a href="manual-cloudflare.html">Cloudflare by hand →</a></strong></p>
+<p>The token needs: <strong>Account · Cloudflare Tunnel · Edit</strong>, <strong>Access: Apps and Policies · Edit</strong>,
+<strong>Zone · DNS · Edit</strong>, <strong>Zone · Zone · Read</strong> (plus <strong>Access: Organizations, Identity Providers, and
+Groups · Edit</strong> only if you want the agent to manage Google/OTP login methods).</p>
+<hr />
+<h2 id="6-development-rules-to-make-explicit">6. Development rules to make explicit</h2>
+<p>A few <strong>rules</strong> make the difference between an agent that ships and one that churns. Hermes already
+ships skills that implement them (test-driven development, systematic debugging, pre-commit review,
+long jobs) — but a skill is loaded <em>when relevant</em>, while these rules must hold on <strong>every</strong> change.
+That is why they belong in the project's <code>AGENTS.md</code>, not only in a skill.</p>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>What it prevents</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Version discipline</strong> — releases are <code>&lt;major&gt;.&lt;minor&gt;</code>, betas <code>-betaN</code>; every published build bumps <code>versionCode</code>; stable only after the user tests it</td>
+<td>two identical APKs nobody can tell apart, “I don't see the new build”</td>
+</tr>
+<tr>
+<td><strong>Tests before code (TDD)</strong> — write the failing test, make it pass, then refactor</td>
+<td>code that compiles but never did what was asked</td>
+</tr>
+<tr>
+<td><strong>Reproduce, then fix</strong> — find the root cause before editing; keep the failing case as a test</td>
+<td>patching symptoms, regressions returning</td>
+</tr>
+<tr>
+<td><strong>Review gate before commit</strong> — diff, security scan, changelog in the same pass</td>
+<td>secrets in git, silent breaking changes</td>
+</tr>
+<tr>
+<td><strong>Long jobs in their own session</strong> — builds, migrations and scrapes run as jobs, not inside the chat turn</td>
+<td>a blocked conversation and lost output</td>
+</tr>
+</tbody>
+</table>
+<p>Write your own skill only when the procedure is specific to your stack — and keep the bundle's
+shape: inputs, steps, a verification command, and the pitfalls that actually bit you.</p>
+<p>A <strong>project context file</strong> (<code>AGENTS.md</code> in the repo) is where the non-negotiable rules live — the
+stack, the version scheme, “never commit <code>apps.properties</code>”. Skills handle procedures; <code>AGENTS.md</code>
+handles invariants that must apply to every change.</p>
+<hr />
+<h2 id="7-your-first-web-service">7. Your first web service</h2>
+<p>The point is not to learn FastAPI — it is to watch the whole loop: the agent creates the service,
+supervises it, and you test it.</p>
+<h3 id="71-ask-hermes">7.1 Ask Hermes</h3>
+<p>Paste this into a session:</p>
+<pre><code class="language-text">Create a demo Python &quot;Hello World&quot; web service, then show me how to test it.
+</code></pre>
+<h3 id="72-what-happens-behind-that-prompt">7.2 What happens behind that prompt</h3>
+<p>The <code>web-service-hosting</code> skill supplies the parts you did not ask for — and should not have to:</p>
+<ul>
+<li>binds <code>127.0.0.1</code> (never <code>0.0.0.0</code> unless a tunnel connector runs elsewhere);</li>
+<li>adds <code>/health</code> for checks and <code>/</code> for humans;</li>
+<li>installs it supervised, restarting after a crash or reboot (<code>KeepAlive</code> / <code>Restart=always</code>);</li>
+<li>writes logs where you can find them;</li>
+<li>picks a free port and tells you which one;</li>
+<li>publishes it at <code>hello.&lt;your-domain&gt;</code> behind Access — being reachable only on localhost is not
+  “done”.</li>
+</ul>
+<p>That is the point of encoding conventions in a skill: the request stays one sentence, the result is
+still production-shaped.</p>
+<h3 id="73-test-it">7.3 Test it</h3>
+<p>The test that matters is the public one, because it exercises DNS, the tunnel, Access and the service
+in one shot:</p>
+<pre><code class="language-bash">curl -sI https://hello.&lt;your-domain&gt; | head -3   # 302 → &lt;team&gt;.cloudflareaccess.com
+</code></pre>
+<p>Open the URL in a browser, pass Access, and you should see <code>{"service":"hello"}</code>. If <code>/health</code> is
+behind Access too, the browser is the test; if you gave it a bypass policy, <code>curl</code> it directly.</p>
+<h4 id="details-local-checks">Details: local checks</h4>
+<p>Only needed when the public URL fails and you want to know which layer broke.</p>
+<pre><code class="language-bash">curl -s http://127.0.0.1:8100/health          # {&quot;ok&quot;:true}
+curl -s http://127.0.0.1:8100/                 # {&quot;service&quot;:&quot;hello&quot;}
+
+# supervision: kill it and watch it come back with a new PID
+PID=$(lsof -ti tcp:8100); kill &quot;$PID&quot;; sleep 3
+curl -s http://127.0.0.1:8100/health
+
+tail -n 5 ~/Library/Logs/hello.log             # macOS
+journalctl -u hello -n 5                       # Linux / WSL2
+</code></pre>
+<p>On Windows: <code>Get-NetTCPConnection -LocalPort 8100</code>, <code>Get-Service Hello</code>,
+<code>Get-Content C:\logs\hello.log -Tail 5</code>.</p>
+<p>Prefer to wire the service yourself? Templates and checks:
+<strong><a href="manual-web-service.html">Web service templates →</a></strong></p>
+<h2 id="8-android-apps-build-and-distribute-without-the-play-store">8. Android apps: build and distribute without the Play Store</h2>
+<p>The point is not to learn Gradle — it is to watch the same loop as the web service: the agent
+creates, builds, publishes, and you install from a public URL.</p>
+<h3 id="81-ask-hermes">8.1 Ask Hermes</h3>
+<pre><code class="language-text">Create a minimal Android app called Hello, build it, and publish it so I can install it on my
+phone and get updates over the air.
+</code></pre>
+<p>Already have an app? Say <em>“build MyApp 1.2 and publish it”</em>.</p>
+<h3 id="82-what-happens-behind-that-prompt">8.2 What happens behind that prompt</h3>
+<ul>
+<li><strong><code>android-project</code></strong> scaffolds the Gradle project, package id and SDK levels;</li>
+<li><strong><code>android-app-publishing</code></strong> builds the APK, names the file after the app and version
+  (<code>Hello-1.0.apk</code>, never <code>app-debug.apk</code>), bumps <code>versionCode</code>, and copies it where Hangar serves it;</li>
+<li><strong>Hangar</strong> publishes it at <code>hello.&lt;your-domain&gt;</code> with <code>/version</code>, <code>/apk/*</code>, changelog and stats;</li>
+<li><strong>Cloudflare</strong> keeps the page behind Access while <code>/version</code> and <code>/apk/*</code> stay public — otherwise
+  the phone downloads the login page instead of the APK;</li>
+<li>the app checks <code>/version</code> on start and offers the update, verifying the APK signature before
+  installing.</li>
+</ul>
+<h3 id="83-test-it">8.3 Test it</h3>
+<pre><code class="language-bash">curl -s  https://hello.&lt;your-domain&gt;/version
+curl -sI https://hello.&lt;your-domain&gt;/apk/Hello-1.0.apk | head -3   # 200, Android package
+</code></pre>
+<p>Open <code>https://hello.&lt;your-domain&gt;</code> on the phone, install, then ask for a second build (<code>1.1</code>) —
+the app should offer the update. That is the whole distribution loop.</p>
+<h4 id="details-build-and-install-by-hand">Details: build and install by hand</h4>
+<pre><code class="language-bash">cd Hello
+./gradlew :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/Hello-1.0.apk
+</code></pre>
+<p>Hangar (<code>git clone https://github.com/mstipanov/Hangar</code>) maps hostnames to APK directories in
+<code>apps.properties</code> and re-scans on every request, so a new build publishes itself. Full templates:
+<strong><a href="manual-android.html">Android build &amp; distribution →</a></strong></p>
+<h2 id="9-security-the-minimum-you-do-not-skip">9. Security: the minimum you do not skip</h2>
+<ul>
+<li><strong>Secrets in <code>.env</code>/600 files</strong>, never in git, never in a plist, never in chat.</li>
+<li><strong>No open ports</strong> on the router; the tunnel is the only path.</li>
+<li><strong>Access on everything</strong> except explicitly public paths (APK feed, share links).</li>
+<li><strong>Least privilege</strong>: a service that reads only its own directory does not need access to the
+  whole home folder.</li>
+<li><strong>Backups</strong>: <code>~/backup/</code> plus a copy on an external disk; periodic SQL dumps for HA/statistics.</li>
+<li><strong>Token rotation</strong> when a laptop disappears or you suspect compromise: Cloudflare token, gateway
+  token, bot token — rotate independently.</li>
+</ul>
+<hr />
+<h2 id="10-maintenance-and-diagnostics">10. Maintenance and diagnostics</h2>
+<table>
+<thead>
+<tr>
+<th>Task</th>
+<th>macOS</th>
+<th>Linux / WSL2</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>What is listening</td>
+<td><code>lsof -nP -iTCP:8095 -sTCP:LISTEN</code></td>
+<td><code>ss -ltnp 'sport = :8095'</code></td>
+<td><code>Get-NetTCPConnection -LocalPort 8095</code></td>
+</tr>
+<tr>
+<td>Service state</td>
+<td><code>launchctl print gui/$(id -u)/com.you.hello</code></td>
+<td><code>systemctl status hello</code></td>
+<td><code>Get-Service Hangar</code></td>
+</tr>
+<tr>
+<td>Follow logs</td>
+<td><code>tail -f ~/Library/Logs/hello.log</code></td>
+<td><code>journalctl -u hello -f</code></td>
+<td><code>Get-Content C:\logs\hello.log -Wait</code></td>
+</tr>
+<tr>
+<td>Tunnel status</td>
+<td><code>cloudflared tunnel info my-mac</code></td>
+<td>same</td>
+<td>same</td>
+</tr>
+</tbody>
+</table>
+<p>When something is broken, ask Hermes <em>“why is hello.example.com down?”</em> — it runs exactly this
+order, and the table above is what it checks:</p>
+<ol>
+<li><strong>Port</strong> — is the process listening? (<code>lsof</code>)</li>
+<li><strong>Origin</strong> — does it answer locally? (<code>curl 127.0.0.1:PORT</code>)</li>
+<li><strong>Tunnel</strong> — is ingress correct and is the connector alive? (<code>cloudflared tunnel info</code>)</li>
+<li><strong>Access</strong> — 302 to login or 403? (403 without a login page = origin JWT/<code>originRequest.access</code>)</li>
+<li><strong>Application</strong> — the client comes last.</li>
+</ol>
+<hr />
+<h2 id="11-minimal-vs-full-setup">11. Minimal vs full setup</h2>
+<p><strong>Minimal (works for 90% of people):</strong></p>
+<ul>
+<li>A laptop (macOS, Linux or WSL2) + package manager + Hermes + optional Telegram bot</li>
+<li>Cloudflare domain + one tunnel + Access</li>
+<li>one web service (e.g. notes) + one APK feed</li>
+</ul>
+<p><strong>Full (my setup):</strong></p>
+<ul>
+<li>Hermes gateway + opencode + proxy</li>
+<li>~20 hostnames behind Access (notes, things, smart-notify, kakuro API, HA…)</li>
+<li>Android: 5–10 apps served by Hangar, auto-update</li>
+<li>Hermes Assistant + FCM push (optional)</li>
+<li>Automation: cron/launchd jobs, health checks, backups</li>
+</ul>
+<p>You don't need it all at once. Every new service follows the same pattern: <strong>app on 127.0.0.1 →
+LaunchAgent → ingress → DNS → Access → verify with three commands.</strong></p>
+<hr />
+<h2 id="12-common-traps-and-how-to-avoid-them">12. Common traps (and how to avoid them)</h2>
+<ul>
+<li><strong>“502 after login”</strong> — the tunnel works, the origin does not. Check the port and <code>http://</code> vs <code>https://</code>.</li>
+<li><strong>“Access keeps logging me out”</strong> — session duration too short or cookies blocked; extend to 730 h
+  for home services.</li>
+<li><strong>“APK won't install”</strong> — debug vs release signature; install the same channel or uninstall the old app.</li>
+<li><strong>“The app doesn't see the new version”</strong> — same <code>versionCode</code>; bump it and rebuild.</li>
+<li><strong>“The tunnel works but every host is dead”</strong> — the machine changed network/IP; if ingress points
+  at a LAN IP, switch it to <code>127.0.0.1</code> (the connector runs on the same machine).</li>
+<li><strong>“The Telegram bot doesn't answer”</strong> — the gateway is not running or the token isn't in <code>.env</code>.</li>
+</ul>
+<hr />
+<h2 id="13-optional-telegram-chat-control-from-your-phone">13. Optional: Telegram — chat control from your phone</h2>
+<p>Telegram is only one front end. The Hermes gateway also serves the web dashboard (<code>hermes dashboard</code>),
+the desktop app and the CLI, so you can skip Telegram entirely and still have the same agent. If you
+want chat control from a phone:</p>
+<ol>
+<li>In Telegram open <code>@BotFather</code>, <code>/newbot</code>, and copy the token — the only step that needs you.</li>
+<li>Give the token to Hermes: <em>“store this Telegram bot token in <code>.env</code> and start the gateway”</em>. It
+   writes the secret outside git, starts the gateway and verifies it.</li>
+<li>Send the bot a message; if it does not answer, ask Hermes to check
+   <code>~/.hermes/logs/gateway.log</code>.</li>
+</ol>
+<p>The advantage of Telegram: the agent answers from your phone while everything executes on your computer.
+No ports to open.</p>
+<hr />
+<h2 id="14-optional-opencode-ai-coding-in-the-terminal">14. Optional: opencode — AI coding in the terminal</h2>
+<p>Hermes can do everything; opencode is a second pair of hands for code-heavy work. Like everything
+else here, you ask and it installs.</p>
+<h3 id="141-ask-hermes">14.1 Ask Hermes</h3>
+<pre><code class="language-text">Install opencode and set it up as my coding agent: connect my model provider, add the skills I use,
+and keep it reachable at opencode.&lt;your-domain&gt;.
+</code></pre>
+<h3 id="142-what-happens-behind-that-prompt">14.2 What happens behind that prompt</h3>
+<ul>
+<li>installs opencode with the platform package manager (Homebrew / apt / winget);</li>
+<li>connects your model provider — the one browser approval you still do yourself;</li>
+<li>writes the same rules you use with Hermes (<code>AGENTS.md</code>) and installs the project skills;</li>
+<li>puts a small proxy on <code>127.0.0.1:4096</code> in front of opencode on <code>:4097</code>, because the proxy is where
+  the password and Access live;</li>
+<li>supervises it (LaunchAgent / systemd) and publishes <code>opencode.&lt;your-domain&gt;</code>.</li>
+</ul>
+<h3 id="143-test-it">14.3 Test it</h3>
+<pre><code class="language-bash">opencode --version
+curl -sI https://opencode.&lt;your-domain&gt; | head -3   # 302 → Access
+</code></pre>
+<p>Then open a terminal in any repo, run <code>opencode</code>, and ask it to explain a file. If the public URL
+answers but live sessions drop, the proxy is missing the WebSocket upgrade.</p>
+<h4 id="details-the-parts-that-bite">Details: the parts that bite</h4>
+<ul>
+<li>the proxy must support the <strong>WebSocket upgrade</strong>, otherwise sessions disconnect mid-answer;</li>
+<li>the password goes into a <code>chmod 600</code> file, <strong>never</strong> into the plist or the repo;</li>
+<li>keep the proxy and opencode as separate supervised services — one crash should not take both down.</li>
+</ul>
+<p>opencode follows the same pattern as Hermes: a handful of project skills plus a context file. In my
+setup it carries five — <code>android-project</code>, <code>android-app-publishing</code>, <code>cloudflare-tunnel</code>,
+<code>development</code> (versioning and the release gate) and <code>file-creation</code> — with two small plugins for job
+hand-off and notifications. Two lessons transfer directly:</p>
+<ul>
+<li><strong>Skills encode the current infrastructure.</strong> After renaming the APK server and moving hostnames to
+  the <code>mac</code> tunnel, every stale path in a skill was a future mistake; refresh them in the same change
+  as the infrastructure.</li>
+<li><strong>Model ids come from the provider</strong>, not from the skill: opencode Go serves <code>deepseek-v4.1-flash</code>,
+  the direct DeepSeek API serves <code>deepseek-flash</code> for the same family.</li>
+</ul>
+<p>If you run both agents, keep the rules in <code>AGENTS.md</code> and the procedures in skills, and let each tool
+read the same files instead of maintaining two copies of the truth.</p>
+<h2 id="15-optional-hermes-assistant-android-client">15. Optional: Hermes Assistant — Android client</h2>
+<p>A native Android front end for the same gateway (Kotlin/Compose):
+<code>github.com/mstipanov/hermes-assistant</code>.</p>
+<h3 id="151-ask-hermes">15.1 Ask Hermes</h3>
+<pre><code class="language-text">Build the Hermes Assistant app from github.com/mstipanov/hermes-assistant and publish it on my APK
+server, then give me the URL to install it.
+</code></pre>
+<h3 id="152-what-happens-behind-that-prompt">15.2 What happens behind that prompt</h3>
+<ul>
+<li>clones and builds the app (debug or release, with or without FCM/updater);</li>
+<li>checks the gateway is reachable from the phone — <code>hermes.&lt;your-domain&gt;</code> with a gateway token (the
+  native client cannot complete a browser Access login, so Access is not used here);</li>
+<li>publishes the APK through Hangar next to your other apps;</li>
+<li>hands you one URL, not a build procedure.</li>
+</ul>
+<h3 id="153-test-it">15.3 Test it</h3>
+<p>Open the URL on the phone, install, then in <strong>Settings → Connect</strong> enter the server URL (<code>https://…</code>)
+and the gateway token. Without the token <code>/api/ws</code> answers 403. Send a message; the answer comes from
+the computer.</p>
+<h4 id="details-build-it-yourself">Details: build it yourself</h4>
+<pre><code class="language-bash">./gradlew :app:assembleDebug
+# without FCM/updater (your own build):
+./gradlew :app:assembleDebug -PwithFcm=false -PwithUpdater=false
+</code></pre>
+  </article>
+</main>
+<footer class="site">
+  <div class="wrap">
+    <span>MIT · Marko Stipanov</span>
+    <span><a href="https://github.com/mstipanov/personal-cloud-skills">source &amp; skills</a></span>
+  </div>
+</footer>
+</body>
+</html>

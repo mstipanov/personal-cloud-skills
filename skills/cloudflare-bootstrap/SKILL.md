@@ -17,6 +17,10 @@ the tunnel, its ingress, the DNS record and the Access application for one hostn
 This skill orchestrates; the details and failure modes live in `cloudflare-tunnel` and
 `cloudflare-access`.
 
+**Private by default.** Every new hostname gets an Access application with an allow policy for the
+owner. Public paths (`/apk/*`, `/version`, `/health`, webhooks, share links) are the exception and
+must be listed explicitly; a hostname with no Access app is a mistake, not a shortcut.
+
 ## When to use
 
 - The user has a domain on Cloudflare and a token in `CLOUDFLARE_API_TOKEN`.
@@ -26,7 +30,8 @@ This skill orchestrates; the details and failure modes live in `cloudflare-tunne
 ## Inputs (ask once, then proceed)
 
 1. Hostname (`app.example.com`) and the local port.
-2. Owner email for Access.
+2. Owner email for Access — reuse the email from an existing policy in the zone; ask only if there
+   is none.
 3. Whether any path must be public (`/apk/*`, `/version`, `/health`, share links) — default: none.
 4. Connector location: this machine (`127.0.0.1`) or another (`LAN IP`).
 

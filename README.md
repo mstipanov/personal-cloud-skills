@@ -31,6 +31,7 @@ Some steps need a browser and 2FA; these guides walk you through them once:
 - [Manual install (macOS/Linux/Windows)](guides/manual-install.md)
 - [Cloudflare by hand (tunnel, ingress, DNS, Access)](guides/cloudflare-by-hand.md)
 - [Web service templates (launchd/systemd/NSSM)](guides/web-service-templates.md)
+- [Android build & distribution templates](guides/android-build-templates.md)
 
 ## Install
 

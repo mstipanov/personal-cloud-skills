@@ -63,8 +63,9 @@ feedback and download stats. Apps are routed by the HTTP `Host` header.
 
    Hangar reads `output-metadata.json` next to the APK; a rebuild publishes itself, no restart.
 
-4. **Cloudflare:** hostname + tunnel (see `cloudflare-tunnel`), then Access with a **bypass** for
-   `/apk/*` and `/version` — otherwise the phone downloads the Access login HTML instead of the APK.
+4. **Cloudflare:** hostname + tunnel (see `cloudflare-tunnel`), then **two** Access pieces: an allow
+   app for the page itself (owner email) and a **bypass** for `/apk/*` and `/version` — otherwise the
+   phone downloads the Access login HTML instead of the APK.
 
 5. **Verify:**
 

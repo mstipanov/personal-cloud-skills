@@ -12,7 +12,9 @@ metadata:
 # Cloudflare Tunnel for a local service
 
 Publish `https://app.example.com` for a service listening on `127.0.0.1:PORT` — without opening a
-router port. The tunnel is the only door; Access (next skill) is the lock.
+router port. The tunnel is the only door; Access (next skill) is the lock. A hostname is not published until an
+Access app exists for it — only paths that must be public (APK feed, webhooks, share links) get a
+bypass, and that list is explicit.
 
 ## When to use
 
